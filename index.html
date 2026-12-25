@@ -1,1 +1,215 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DELHI LIFE</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#87ceeb;font-family:Arial}
+#hud{position:fixed;top:10px;left:10px;color:white;background:#111b;padding:12px;border-radius:10px;z-index:2}
+#controls{position:fixed;bottom:20px;left:0;width:100%;display:flex;justify-content:space-around;z-index:3}
+button{padding:15px;border:0;border-radius:12px;background:#111;color:white;font-size:17px;margin:3px}
+#right{position:fixed;right:12px;bottom:90px;z-index:3}
+</style>
+</head>
+<body>
+<div id="hud">
+<b>DELHI LIFE</b><br>
+<span id="clock">08:00 AM</span><br>
+<span id="weather">Sunny</span><br>
+<span id="mode">Walking</span>
+</div>
+
+<div id="controls">
+<button id="left">◀</button>
+<button id="forward">▲</button>
+<button id="back">▼</button>
+<button id="rightBtn">▶</button>
+</div>
+<div id="right">
+<button id="jump">JUMP</button>
+<button id="drive">DRIVE</button>
+<button id="rain">RAIN</button>
+</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}
+</script>
+<script type="module">
+import * as THREE from "three";
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x87ceeb);
+scene.fog=new THREE.Fog(0x87ceeb,70,220);
+
+const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,500);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x555555,2));
+const sun=new THREE.DirectionalLight(0xffffff,2);
+sun.position.set(40,80,30);
+scene.add(sun);
+
+const ground=new THREE.Mesh(
+new THREE.PlaneGeometry(500,500),
+new THREE.MeshStandardMaterial({color:0x43864b})
+);
+ground.rotation.x=-Math.PI/2;
+scene.add(ground);
+
+function road(x,z,w,d){
+const r=new THREE.Mesh(new THREE.BoxGeometry(w,.12,d),
+new THREE.MeshStandardMaterial({color:0x292929}));
+r.position.set(x,.06,z);scene.add(r);
+}
+road(0,0,18,500);
+road(0,0,500,18);
+
+for(let i=-220;i<=220;i+=12){
+const line=new THREE.Mesh(new THREE.BoxGeometry(.25,.14,5),
+new THREE.MeshStandardMaterial({color:0xffffff}));
+line.position.set(0,.15,i);scene.add(line);
+}
+
+for(let i=0;i<100;i++){
+let x=(Math.random()-.5)*300;
+let z=(Math.random()-.5)*300;
+if(Math.abs(x)<15||Math.abs(z)<15)continue;
+let h=8+Math.random()*35;
+let b=new THREE.Mesh(
+new THREE.BoxGeometry(8,h,8),
+new THREE.MeshStandardMaterial({color:[0xc5b8a5,0xaaaabb,0xd5c5aa][i%3]})
+);
+b.position.set(x,h/2,z);scene.add(b);
+}
+
+const player=new THREE.Group();
+const body=new THREE.Mesh(new THREE.CapsuleGeometry(.55,.9,4,8),
+new THREE.MeshStandardMaterial({color:0x222222}));
+body.position.y=1;
+player.add(body);
+const head=new THREE.Mesh(new THREE.SphereGeometry(.35,16,16),
+new THREE.MeshStandardMaterial({color:0xd6a078}));
+head.position.y=1.9;player.add(head);
+scene.add(player);
+player.position.set(4,0,8);
+
+const car=new THREE.Group();
+const shell=new THREE.Mesh(new THREE.BoxGeometry(2.5,.8,4.5),
+new THREE.MeshStandardMaterial({color:0x1764c0}));
+shell.position.y=.9;car.add(shell);
+const top=new THREE.Mesh(new THREE.BoxGeometry(1.8,.8,2),
+new THREE.MeshStandardMaterial({color:0x8dbbd5}));
+top.position.set(0,1.65,-.2);car.add(top);
+const wheels=[];
+for(let x of [-1.2,1.2])for(let z of [-1.4,1.4]){
+let w=new THREE.Mesh(new THREE.CylinderGeometry(.45,.45,.3,16),
+new THREE.MeshStandardMaterial({color:0x151515}));
+w.rotation.z=Math.PI/2;w.position.set(x,.45,z);
+car.add(w);wheels.push(w);
+}
+scene.add(car);car.position.set(0,0,12);
+
+let driving=false,speed=0,angle=0,gameMinutes=480;
+let rainOn=false;
+const rainGeo=new THREE.BufferGeometry();
+const rainCount=1000;
+const rainPositions=new Float32Array(rainCount*3);
+for(let i=0;i<rainCount;i++){
+rainPositions[i*3]=(Math.random()-.5)*100;
+rainPositions[i*3+1]=Math.random()*60;
+rainPositions[i*3+2]=(Math.random()-.5)*100;
+}
+rainGeo.setAttribute("position",new THREE.BufferAttribute(rainPositions,3));
+const rain=new THREE.Points(rainGeo,new THREE.PointsMaterial({color:0xaaddff,size:.16}));
+scene.add(rain);rain.visible=false;
+
+const keys={};
+function bind(id,key){
+const el=document.getElementById(id);
+el.addEventListener("pointerdown",e=>{e.preventDefault();keys[key]=true});
+["pointerup","pointerleave","pointercancel"].forEach(ev=>
+el.addEventListener(ev,()=>keys[key]=false));
+}
+bind("forward","up");bind("back","down");
+bind("left","left");bind("rightBtn","right");
+
+document.getElementById("jump").onclick=()=>{
+if(!driving)player.position.y=2;
+};
+document.getElementById("drive").onclick=()=>{
+if(!driving&&player.position.distanceTo(car.position)<7){
+driving=true;player.visible=false;
+}else if(driving){driving=false;player.visible=true;
+player.position.copy(car.position).add(new THREE.Vector3(3,0,0));}
+document.getElementById("mode").textContent=driving?"Driving":"Walking";
+};
+document.getElementById("rain").onclick=()=>{
+rainOn=!rainOn;rain.visible=rainOn;
+document.getElementById("weather").textContent=rainOn?"Rainy":"Sunny";
+};
+
+addEventListener("keydown",e=>keys[e.key.toLowerCase()]=true);
+addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+
+function animate(){
+requestAnimationFrame(animate);
+let dt=.016;
+if(driving){
+if(keys.up||keys.w)speed=Math.min(speed+.012,.35);
+else if(keys.down||keys.s)speed=Math.max(speed-.012,-.2);
+else speed*=.97;
+if(keys.left||keys.a)angle+=.025;
+if(keys.right||keys.d)angle-=.025;
+car.rotation.y=angle;
+car.position.x+=Math.sin(angle)*speed;
+car.position.z+=Math.cos(angle)*speed;
+wheels.forEach(w=>w.rotation.x+=speed*2);
+camera.position.lerp(new THREE.Vector3(
+car.position.x-Math.sin(angle)*9,6,
+car.position.z-Math.cos(angle)*9),.08);
+camera.lookAt(car.position.x,1,car.position.z);
+}else{
+let move=new THREE.Vector3();
+if(keys.up||keys.w)move.z-=1;
+if(keys.down||keys.s)move.z+=1;
+if(keys.left||keys.a)move.x-=1;
+if(keys.right||keys.d)move.x+=1;
+if(move.length()>0){
+move.normalize().multiplyScalar(.16);
+player.position.add(move);
+}
+camera.position.lerp(new THREE.Vector3(
+player.position.x,5,player.position.z+9),.08);
+camera.lookAt(player.position.x,1,player.position.z);
+}
+if(rainOn){
+let p=rainGeo.attributes.position;
+for(let i=0;i<rainCount;i++){
+p.array[i*3+1]-=.8;
+if(p.array[i*3+1]<0)p.array[i*3+1]=60;
+}
+p.needsUpdate=true;
+}
+gameMinutes=(gameMinutes+.08)%1440;
+let hh=Math.floor(gameMinutes/60),mm=Math.floor(gameMinutes%60);
+document.getElementById("clock").textContent=
+String(hh%12||12).padStart(2,"0")+":"+
+String(mm).padStart(2,"0")+(hh>=12?" PM":" AM");
+renderer.render(scene,camera);
+}
+animate();
+addEventListener("resize",()=>{
+camera.aspect=innerWidth/innerHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
+
